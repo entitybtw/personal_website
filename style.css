@@ -510,13 +510,14 @@ button {
 .coding-stats { font-size: .82rem; }
 .cs-loading { padding: 4px 0; }
 .cs-summary {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
   margin-bottom: 12px;
   padding-bottom: 12px;
   border-bottom: 1px solid var(--border-1);
 }
-.cs-metric { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cs-metric { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .cs-metric-val {
   font-family: var(--font-mono);
   font-size: .9rem;
@@ -907,6 +908,7 @@ button {
   .wrap { padding: 0 8px; }
   .links-grid { grid-template-columns: 1fr; }
   .card-head { flex-wrap: wrap; }
+  .cs-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 10px; }
 }
 
 /* ── scrollbar ── */

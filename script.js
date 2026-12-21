@@ -537,6 +537,16 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+function formatCodingDuration(seconds) {
+  if (seconds == null || !isFinite(seconds)) return '–';
+  const total = Math.max(0, Math.round(Number(seconds) || 0));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  if (h > 0) return `${h}h ${m}m`;
+  if (total > 0 && m === 0) return '<1m';
+  return `${m}m`;
+}
+
 class HackatimeIntegration {
   constructor() {
     this.api = 'https://hackatime.hackclub.com/api/v1/users/6278/stats';
@@ -546,16 +556,40 @@ class HackatimeIntegration {
     this.updateInterval = null;
   }
 
+  async fetchStats(start, end) {
+    const url = new URL(this.api);
+    if (start) url.searchParams.set('start_date', start.toISOString());
+    if (end) url.searchParams.set('end_date', end.toISOString());
+    const res = await fetch(url.toString(), { cache: 'no-store' });
+    if (!res.ok) throw new Error('hackatime ' + res.status);
+    const json = await res.json();
+    const d = json && json.data;
+    if (!d || d.status !== 'ok') throw new Error('bad payload');
+    return d;
+  }
+
   async update() {
     if (!this.el) return;
     try {
-      const res = await fetch(this.api, { cache: 'no-store' });
-      if (!res.ok) throw new Error('hackatime ' + res.status);
-      const json = await res.json();
-      const d = json && json.data;
-      if (!d || d.status !== 'ok') throw new Error('bad payload');
-      this.lastData = d;
-      this.render(d);
+      const now = new Date();
+      const y = now.getFullYear(), mo = now.getMonth(), day = now.getDate();
+      const todayStart = new Date(y, mo, day);
+      const todayEnd = new Date(y, mo, day + 1, 0, 0, 0, -1);
+      const weekStart = new Date(y, mo, day - 7);
+      const weekEnd = new Date(y, mo, day, 0, 0, 0, -1);
+
+      const [all, today, week] = await Promise.all([
+        this.fetchStats(),
+        this.fetchStats(todayStart, todayEnd).catch(e => { console.error('hackatime today error:', e); return null; }),
+        this.fetchStats(weekStart, weekEnd).catch(e => { console.error('hackatime week error:', e); return null; })
+      ]);
+
+      this.lastData = {
+        all,
+        todaySeconds: today ? (Number(today.total_seconds) || 0) : null,
+        weekAvgSeconds: week ? (Number(week.total_seconds) || 0) / 7 : null
+      };
+      this.render();
     } catch (e) {
       console.error('hackatime error:', e);
       const l = localStorage.getItem('lang') || 'ru';
@@ -563,16 +597,21 @@ class HackatimeIntegration {
     }
   }
 
-  render(d) {
+  render() {
     const l = localStorage.getItem('lang') || 'ru';
-    const total = d.human_readable_total || '–';
-    const avg = d.human_readable_daily_average || '–';
+    const data = this.lastData;
+    if (!data || !data.all) return;
+    const d = data.all;
+    const total = d.total_seconds != null ? formatCodingDuration(d.total_seconds) : (d.human_readable_total || '–');
+    const today = formatCodingDuration(data.todaySeconds);
+    const avg7 = formatCodingDuration(data.weekAvgSeconds);
     const streak = (d.streak != null) ? d.streak : '–';
 
     const summary = `
       <div class="cs-summary">
+        <div class="cs-metric"><span class="cs-metric-val">${escapeHtml(today)}</span><span class="cs-metric-lbl">${l === 'ru' ? 'сегодня' : 'today'}</span></div>
+        <div class="cs-metric"><span class="cs-metric-val">${escapeHtml(avg7)}</span><span class="cs-metric-lbl">${l === 'ru' ? '7д в среднем' : '7d average'}</span></div>
         <div class="cs-metric"><span class="cs-metric-val">${escapeHtml(total)}</span><span class="cs-metric-lbl">${l === 'ru' ? 'всего' : 'total'}</span></div>
-        <div class="cs-metric"><span class="cs-metric-val">${escapeHtml(avg)}</span><span class="cs-metric-lbl">${l === 'ru' ? 'в день' : 'per day'}</span></div>
         <div class="cs-metric"><span class="cs-metric-val">🔥 ${escapeHtml(streak)}</span><span class="cs-metric-lbl">${l === 'ru' ? 'стрик' : 'streak'}</span></div>
       </div>`;
 
@@ -607,7 +646,7 @@ class HackatimeIntegration {
   start() {
     this.update();
     this.updateInterval = setInterval(() => this.update(), 600000);
-    document.addEventListener('languageChanged', () => { if (this.lastData) this.render(this.lastData); });
+    document.addEventListener('languageChanged', () => { if (this.lastData) this.render(); });
   }
 }
 
